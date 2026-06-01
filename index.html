@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Binance Order Book - Control de Ruido Híbrido</title>
+    <style>
+        body {
+            background-color: #0b0e11;
+            color: #eaecef;
+            font-family: system-ui, -apple-system, sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 1000px;
+        }
+        header {
+            background-color: #181a20;
+            padding: 20px;
+            border-radius: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        }
+        h1 { margin: 0; font-size: 24px; color: #fcd535; }
+        p.subtitle { margin: 5px 0 0 0; font-size: 12px; color: #848e9c; }
+        
+        .controls-box { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        input, select {
+            background-color: #2b3139;
+            color: white;
+            border: 2px solid transparent;
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-weight: bold;
+            outline: none;
+        }
+        input { text-transform: uppercase; text-align: center; width: 120px; }
+        input:focus, select:focus { border-color: #fcd535; }
+        
+        button {
+            background-color: #fcd535;
+            color: #0b0e11;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:hover { background-color: #d4b22f; }
+
+        .status-container {
+            text-align: center;
+            font-size: 13px;
+            color: #848e9c;
+            margin: 12px 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .bg-red { background-color: #f6465d; }
+        .bg-green { background-color: #0ecb81; }
+        .bg-yellow { background-color: #fcd535; }
+
+        .badge-auto {
+            background-color: #2b3139;
+            color: #fcd535;
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: bold;
+            border: 1px solid rgba(252, 213, 53, 0.2);
+        }
+
+        .walls-panel {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .wall-card {
+            background: #181a20;
+            padding: 12px 15px;
+            border-radius: 8px;
+            border-left: 5px solid transparent;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+        .wall-card.ask-wall { border-left-color: #f6465d; }
+        .wall-card.bid-wall { border-left-color: #0ecb81; }
+        .wall-title { font-size: 11px; color: #848e9c; text-transform: uppercase; }
+        .wall-value { font-size: 18px; font-weight: bold; font-family: monospace; margin-top: 4px; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background-color: #181a20;
+            padding: 15px 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        h2 { margin-top: 0; font-size: 16px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+        .text-red { color: #f6465d; }
+        .text-green { color: #0ecb81; }
+
+        table { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 13px; }
+        th { text-align: left; color: #848e9c; border-bottom: 1px solid #2b3139; padding-bottom: 8px; }
+        td { padding: 6px 4px; }
+        .text-right { text-align: right; }
+        .text-muted { color: #848e9c; }
+
+        .strong-block-ask { background-color: rgba(246, 70, 93, 0.25) !important; font-weight: bold; }
+        .strong-block-bid { background-color: rgba(14, 203, 129, 0.25) !important; font-weight: bold; }
+
+        .spread-card {
+            background-color: #181a20;
+            padding: 15px;
+            border-radius: 12px;
+            text-align: center;
+            margin-top: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .spread-val { font-size: 22px; font-weight: bold; color: #fcd535; margin: 4px 0 0 0; font-family: monospace; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <div>
+                <h1>📊 Binance Order Book</h1>
+                <p class="subtitle">Alojado en Google Apps Script</p>
+            </div>
+            <div class="controls-box">
+                <select id="noiseFilter">
+                    <option value="detailed">🔍 Ver Más Detalle (Menos Filtro)</option>
+                    <option value="auto" selected>⭐ Escala Auto (Recomendado)</option>
+                    <option value="aggressive">🧱 Filtrar Más Ruido (Muros Grandes)</option>
+                    <option value="macro">🏛️ Vista Macro (Solo Bloques Clave)</option>
+                </select>
+                <input type="text" id="symbolInput" value="BTCUSDT">
+                <button id="connectBtn">Analizar</button>
+            </div>
+        </header>
+
+        <div class="status-container">
+            <span class="dot bg-red" id="statusDot"></span>
+            <span id="statusText">Desconectado</span>
+        </div>
+
+        <div class="walls-panel">
+            <div class="wall-card ask-wall">
+                <div class="wall-title"> Resistencia Agrupada Máxima</div>
+                <div id="topAskWall" class="wall-value text-red">-</div>
+            </div>
+            <div class="wall-card bid-wall">
+                <div class="wall-title"> Soporte Agrupado Máximo</div>
+                <div id="topBidWall" class="wall-value text-green">-</div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <h2 class="text-red">Asks (Ventas) <span id="askFilterBadge" class="badge-auto">-</span></h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Precio</th>
+                            <th class="text-right">Cantidad Total</th>
+                            <th class="text-right">Total Acum.</th>
+                        </tr>
+                    </thead>
+                    <tbody id="asksBody">
+                        <tr><td colspan="3" class="text-muted text-center">Esperando datos...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card">
+                <h2 class="text-green">Bids (Compras) <span id="bidFilterBadge" class="badge-auto">-</span></h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Precio</th>
+                            <th class="text-right">Cantidad Total</th>
+                            <th class="text-right">Total Acum.</th>
+                        </tr>
+                    </thead>
+                    <tbody id="bidsBody">
+                        <tr><td colspan="3" class="text-muted text-center">Esperando datos...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="spread-card">
+            <span class="text-muted" style="font-size: 13px;">Spread Promedio del Bloque Seleccionado</span>
+            <p id="spreadValue" class="spread-val">-</p>
+        </div>
+    </div>
+
+    <script>
+        let ws;
+        const maxRows = 15;
+        let lastRawBids = [];
+        let lastRawAsks = [];
+
+        const asksBody = document.getElementById('asksBody');
+        const bidsBody = document.getElementById('bidsBody');
+        const spreadValue = document.getElementById('spreadValue');
+        const connectBtn = document.getElementById('connectBtn');
+        const symbolInput = document.getElementById('symbolInput');
+        const noiseFilter = document.getElementById('noiseFilter');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        
+        const topAskWall = document.getElementById('topAskWall');
+        const topBidWall = document.getElementById('topBidWall');
+        const askFilterBadge = document.getElementById('askFilterBadge');
+        const bidFilterBadge = document.getElementById('bidFilterBadge');
+
+        function connectWebSocket(symbol) {
+            if (ws) ws.close();
+
+            let cleanSymbol = symbol.toUpperCase().trim();
+            if (!cleanSymbol.endsWith('USDT') && !cleanSymbol.endsWith('BUSD') && !cleanSymbol.endsWith('BTC')) {
+                cleanSymbol += 'USDT';
+            }
+
+            const wsUrl = `wss://stream.binance.com:9443/ws/${cleanSymbol.toLowerCase()}@depth`;
+
+            statusDot.className = "dot bg-yellow";
+            statusText.innerText = `Sincronizando con Binance...`;
+
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                statusDot.className = "dot bg-green";
+                statusText.innerText = `Conectado: ${cleanSymbol}`;
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    lastRawBids = data.bids || data.b;
+                    lastRawAsks = data.asks || data.a;
+
+                    if (lastRawBids && lastRawAsks) {
+                        processAndRender();
+                    }
+                } catch (e) { console.error(e); }
+            };
+
+            ws.onerror = () => { statusDot.className = "dot bg-red"; statusText.innerText = "Error de Red"; };
+            ws.onclose = () => { statusDot.className = "dot bg-red"; statusText.innerText = "Desconectado"; };
+        }
+
+        function getBaseMagnitude(price) {
+            if (price === 0) return 1;
+            const magnitude = Math.floor(Math.log10(price));
+            
+            if (magnitude >= 4) return 10;
+            if (magnitude === 3) return 1;
+            if (magnitude === 2) return 0.5;
+            if (magnitude === 1) return 0.1;
+            if (magnitude === 0) return 0.01;
+            if (magnitude === -1) return 0.001;
+            if (magnitude === -2) return 0.0001;
+            return 0.00001;
+        }
+
+        function calculateTargetGroupSize(midPrice, filterMode) {
+            const baseSize = getBaseMagnitude(midPrice);
+            
+            switch (filterMode) {
+                case 'detailed': return baseSize * 0.1;
+                case 'aggressive': return baseSize * 5;
+                case 'macro': return baseSize * 20;
+                case 'auto':
+                default: return baseSize;
+            }
+        }
+
+        function aggregateOrderBook(orders, groupSize, isAsk) {
+            const aggregated = {};
+
+            for (let i = 0; i < orders.length; i++) {
+                const price = parseFloat(orders[i][0]);
+                const amount = parseFloat(orders[i][1]);
+
+                if (isNaN(price) || isNaN(amount)) continue;
+
+                let groupedPrice = isAsk ? Math.ceil(price / groupSize) * groupSize : Math.floor(price / groupSize) * groupSize;
+                const decimals = groupSize < 1 ? Math.round(-Math.log10(groupSize)) : 0;
+                groupedPrice = parseFloat(groupedPrice.toFixed(decimals));
+
+                if (!aggregated[groupedPrice]) aggregated[groupedPrice] = 0;
+                aggregated[groupedPrice] += amount;
+            }
+
+            const sortedArray = [];
+            for (let p in aggregated) { sortedArray.push([parseFloat(p), aggregated[p]]); }
+
+            return isAsk ? sortedArray.sort((a, b) => a[0] - b[0]) : sortedArray.sort((a, b) => b[0] - a[0]);
+        }
+
+        function processAndRender() {
+            if(lastRawBids.length === 0 || lastRawAsks.length === 0) return;
+
+            const midPrice = parseFloat(lastRawBids[0][0]);
+            const mode = noiseFilter.value;
+            let groupSize = calculateTargetGroupSize(midPrice, mode);
+            const decimalPlaces = groupSize < 1 ? Math.round(-Math.log10(groupSize)) : 0;
+
+            const labelText = `Bloque: ${groupSize.toFixed(decimalPlaces)}`;
+            askFilterBadge.innerText = labelText;
+            bidFilterBadge.innerText = labelText;
+
+            const aggregatedAsks = aggregateOrderBook(lastRawAsks, groupSize, true).slice(0, maxRows);
+            const aggregatedBids = aggregateOrderBook(lastRawBids, groupSize, false).slice(0, maxRows);
+
+            if (aggregatedAsks.length === 0 || aggregatedBids.length === 0) return;
+
+            let maxAmount = 0;
+            aggregatedAsks.forEach(a => { if(a[1] > maxAmount) maxAmount = a[1]; });
+            aggregatedBids.forEach(b => { if(b[1] > maxAmount) maxAmount = b[1]; });
+
+            const avgAsk = aggregatedAsks.reduce((acc, c) => acc + c[1], 0) / aggregatedAsks.length;
+            const avgBid = aggregatedBids.reduce((acc, c) => acc + c[1], 0) / aggregatedBids.length;
+            const askThreshold = avgAsk * 1.5;
+            const bidThreshold = avgBid * 1.5;
+
+            const highestAsk = aggregatedAsks.reduce((max, obj) => obj[1] > max[1] ? obj : max, aggregatedAsks[0]);
+            const highestBid = aggregatedBids.reduce((max, obj) => obj[1] > max[1] ? obj : max, aggregatedBids[0]);
+
+            topAskWall.innerText = `Zona ${highestAsk[0].toFixed(decimalPlaces)} (${highestAsk[1].toFixed(2)} Vol)`;
+            topBidWall.innerText = `Zona ${highestBid[0].toFixed(decimalPlaces)} (${highestBid[1].toFixed(2)} Vol)`;
+
+            const spread = aggregatedAsks[0][0] - aggregatedBids[0][0];
+            spreadValue.innerText = `± ${spread.toFixed(decimalPlaces)} USD`;
+
+            let asksHTML = '';
+            let askTotalCum = 0;
+            const asksWithCum = [];
+
+            aggregatedAsks.forEach(ask => {
+                askTotalCum += (ask[0] * ask[1]);
+                asksWithCum.push({ price: ask[0], amount: ask[1], cum: askTotalCum });
+            });
+
+            asksWithCum.reverse().forEach(ask => {
+                const pct = maxAmount > 0 ? (ask.amount / maxAmount) * 100 : 0;
+                const isStrong = ask.amount >= askThreshold;
+                const rowStyle = isStrong ? 'class="strong-block-ask"' : '';
+                const wallIcon = isStrong ? ' 🧱' : '';
+                const bgStyle = `style="background: linear-gradient(to left, rgba(246, 70, 93, 0.15) ${pct}%, transparent ${pct}%);"`;
+
+                asksHTML += `<tr ${rowStyle}>
+                    <td ${bgStyle} class="text-red">${ask.price.toFixed(decimalPlaces)}</td>
+                    <td ${bgStyle} class="text-right" style="color:#e5e7eb">${ask.amount.toLocaleString(undefined, {maximumFractionDigits:2})}${wallIcon}</td>
+                    <td ${bgStyle} class="text-right text-muted">${ask.cum.toLocaleString(undefined, {maximumFractionDigits:0})}</td>
+                </tr>`;
+            });
+            asksBody.innerHTML = asksHTML;
+
+            let bidsHTML = '';
+            let bidTotalCum = 0;
+
+            aggregatedBids.forEach(bid => {
+                const price = bid[0];
+                const amount = bid[1];
+                bidTotalCum += (price * amount);
+
+                const pct = maxAmount > 0 ? (amount / maxAmount) * 100 : 0;
+                const isStrong = amount >= bidThreshold;
+                const rowStyle = isStrong ? 'class="strong-block-bid"' : '';
+                const wallIcon = isStrong ? ' 🧱' : '';
+                const bgStyle = `style="background: linear-gradient(to left, rgba(14, 203, 129, 0.15) ${pct}%, transparent ${pct}%);"`;
+
+                bidsHTML += `<tr ${rowStyle}>
+                    <td ${bgStyle} class="text-green">${price.toFixed(decimalPlaces)}</td>
+                    <td ${bgStyle} class="text-right" style="color:#e5e7eb">${amount.toLocaleString(undefined, {maximumFractionDigits:2})}${wallIcon}</td>
+                    <td ${bgStyle} class="text-right text-muted">${bidTotalCum.toLocaleString(undefined, {maximumFractionDigits:0})}</td>
+                </tr>`;
+            });
+            bidsBody.innerHTML = bidsHTML;
+        }
+
+        noiseFilter.addEventListener('change', processAndRender);
+        connectBtn.addEventListener('click', () => {
+            const symbol = symbolInput.value.trim();
+            if(symbol) connectWebSocket(symbol);
+        });
+
+        connectWebSocket('BTCUSDT');
+    </script>
+</body>
+</html>
